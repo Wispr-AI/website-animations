@@ -31,3 +31,11 @@ Historical Python fixtures and downloaded assets remain in ignored `.local/conte
 - Cross 992px in both directions; reload the controller; verify only one owned stylesheet, pin and canvas on desktop and restored owned attributes on destroy.
 - Without WebGL or a loadable texture, panels remain usable through fades and embed playback still works.
 - Reduced-motion controller branch: no melt and no playback attributes imposed on the embed's authored static fallback.
+
+## MCP player regression checks
+
+- Desktop: select `.wrk_ui`, leave mid-sequence, confirm panel `data-play="off"` and the player's `is-paused` state. Its word/item progression must stop while hidden.
+- Return after at least 600ms: verify the waiting/entrance state and a new sequence, rather than the previous result. Brief departures retain the embed's existing resume behavior.
+- MCP transitions remain fades; image-to-image melts and `.wm3_ui` reset still work.
+- Mobile: panel is enabled, offscreen pause/replay remains controlled by the embedded player.
+- Cross 992px both ways and destroy/reinitialize: no stale panel attributes or duplicate controllers. Restore a pre-existing panel `data-play` value exactly.

@@ -99,13 +99,17 @@
     var items = Array.from(root.querySelectorAll('[data-nt-pin] [data-tab-anim]')).map(function (panel) {
       return {
         panel: panel,
+        // MCP owns its JS clock, visibility threshold and replay grace period.
+        // Its existing player reads data-play on the containing panel.
+        mcp: !!panel.querySelector('.wrk_ui'),
+        previousPlay: panel.getAttribute('data-play'),
         embeds: Array.from(panel.querySelectorAll(EMBED_SELECTOR)).map(function (el) {
           return { el: el, previous: el.getAttribute('data-nt-play') };
         }),
         visible: false,
         playing: false
       };
-    }).filter(function (item) { return item.embeds.length; });
+    }).filter(function (item) { return item.embeds.length || item.mcp; });
     if (!items.length) return { select: function () {}, destroy: function () {} };
 
     function setPlaying(item, playing) {
@@ -126,6 +130,9 @@
       var remaining = Math.max(0, deadline - Date.now());
       items.forEach(function (item) {
         var selected = !desktop || Number(item.panel.getAttribute('data-tab-anim')) === active;
+        // Only bridge tab selection. The player handles offscreen/document
+        // pauses itself, preserving its mobile behavior and short-away resume.
+        if (item.mcp) item.panel.setAttribute('data-play', selected ? 'on' : 'off');
         setPlaying(item, selected && item.visible && !document.hidden && remaining === 0);
       });
       if (remaining > 0) timer = setTimeout(sync, remaining);
@@ -165,6 +172,10 @@
         if (observer) observer.disconnect();
         cleanup.reverse().forEach(function (fn) { fn(); });
         items.forEach(function (item) {
+          if (item.mcp) {
+            if (item.previousPlay === null) item.panel.removeAttribute('data-play');
+            else item.panel.setAttribute('data-play', item.previousPlay);
+          }
           item.embeds.forEach(function (entry) {
             if (entry.previous === null) entry.el.removeAttribute('data-nt-play');
             else entry.el.setAttribute('data-nt-play', entry.previous);

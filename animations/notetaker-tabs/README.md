@@ -1,6 +1,6 @@
 # Notetaker tabs
 
-Scroll-driven desktop tabs with images or CSS animation embeds, a WebGL melt transition and SVG background waves. At widths below992px, the same authored content becomes ordinary image/copy stacks. Three, four and five tabs have been exercised during development.
+Scroll-driven desktop tabs with images, CSS animation embeds or the MCP JavaScript player, a WebGL melt transition and SVG background waves. At widths below992px, the same authored content becomes ordinary image/copy stacks. Three, four and five tabs have been exercised during development.
 
 ## Dependencies and loading
 
@@ -64,6 +64,12 @@ Image-only sections require no markup changes. To use the existing “What did I
 The controller restarts managed CSS animations when their desktop tab becomes active and stops/resets them when inactive or offscreen. Below 992px, playback begins when at least 10% of the panel is in view and resets when it leaves that visibility threshold. Hidden browser tabs also stop playback. Reduced-motion embeds retain their authored static fallback; provide one in each custom embed.
 
 For a managed embed's background to participate in the desktop melt, set a single background image on its `data-tab-anim` panel, with Cover sizing and centered position in Webflow. The shader melts the background, not the live HTML contents, and starts the embed after the transition. Panels without a usable image/background fall back to fades without disabling melts between the other panels. WebGL/CORS failures also retain the ordinary fade. Keep responsive embed sizing in the embed/Webflow; the controller does not resize its contents.
+
+## MCP animation embed
+
+The existing `.wrk_ui` MCP embed is detected automatically. On desktop the controller writes `data-play="off"` on its containing panel when the tab is inactive and `on` when selected. The embed's existing JavaScript player owns pause/replay: it resumes brief interruptions, restarts after at least 600ms away, and allows 350ms to settle before replay. Browser-tab hiding pauses rather than resets its clock. Below 992px, all MCP panels are enabled and the embed's own 40% visibility threshold handles offscreen playback.
+
+MCP is not opted into the CSS-animation reset mechanism or background melt. Its HTML panel retains the ordinary fade. No MCP markup changes are needed for playback support. Original panel attributes are restored on breakpoint teardown or controller destruction. Other sections, image panels and CSS embeds retain their existing behavior; reduced-motion handling is unchanged.
 
 ## Behavior and configuration
 
