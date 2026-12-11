@@ -1,6 +1,6 @@
 # Notetaker tabs
 
-Scroll-driven desktop tabs with static images, a WebGL melt transition and SVG background waves. At widths below992px, the same authored content becomes ordinary image/copy stacks. Three, four and five tabs have been exercised during development.
+Scroll-driven desktop tabs with images or CSS animation embeds, a WebGL melt transition and SVG background waves. At widths below992px, the same authored content becomes ordinary image/copy stacks. Three, four and five tabs have been exercised during development.
 
 ## Dependencies and loading
 
@@ -56,6 +56,14 @@ Keep this small preview/indicator embed in the section:
 ```
 
 Style indicator color and initial height in Webflow. The controller owns its animated height/transform, label color, panel visibility and copy transitions. Preserve unrelated corner/hero scripts on the page.
+
+## CSS animation embeds
+
+Image-only sections require no markup changes. To use the existing “What did I miss?” animation, replace the image inside its indexed `data-tab-anim` panel with the complete `.wm3_ui` embed. Keep the panel, feature and copy indices unchanged. Other CSS-only embeds can opt in by putting `data-nt-animation` on their root. JavaScript-driven animation players are not controlled by this attribute.
+
+The controller restarts managed CSS animations when their desktop tab becomes active and stops/resets them when inactive or offscreen. Below 992px, playback begins when at least 10% of the panel is in view and resets when it leaves that visibility threshold. Hidden browser tabs also stop playback. Reduced-motion embeds retain their authored static fallback; provide one in each custom embed.
+
+For a managed embed's background to participate in the desktop melt, set a single background image on its `data-tab-anim` panel, with Cover sizing and centered position in Webflow. The shader melts the background, not the live HTML contents, and starts the embed after the transition. Panels without a usable image/background fall back to fades without disabling melts between the other panels. WebGL/CORS failures also retain the ordinary fade. Keep responsive embed sizing in the embed/Webflow; the controller does not resize its contents.
 
 ## Behavior and configuration
 

@@ -21,3 +21,13 @@ For behavioral changes or the first hosted deployment, use the Webflow test page
 - After switching to hosting, repeat a short smoke test with Live Server off and check browser errors.
 
 Historical Python fixtures and downloaded assets remain in ignored `.local/context/tests` and `.local/context/reference`. They record earlier stages, may contain obsolete simulated styles, and are not the current production-layout authority. Current layout lives in Webflow.
+
+## Mixed image/animation regression checks
+
+- Image-only sections: all tabs, keyboard navigation and image melts retain their behavior.
+- Managed `.wm3_ui` or `[data-nt-animation]` embed: inactive CSS animations are removed, not merely hidden; re-entry creates a new timeline from the beginning.
+- Desktop transitions involving a centered Cover background melt that background, then start the live embed. Static-to-static melts still work.
+- Mobile: scroll the embed into view, out, and back; verify restart, all image/copy pairs remain visible, and no pin/canvas exists.
+- Cross 992px in both directions; reload the controller; verify only one owned stylesheet, pin and canvas on desktop and restored owned attributes on destroy.
+- Without WebGL or a loadable texture, panels remain usable through fades and embed playback still works.
+- Reduced-motion controller branch: no melt and no playback attributes imposed on the embed's authored static fallback.

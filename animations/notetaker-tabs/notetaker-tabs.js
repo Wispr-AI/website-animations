@@ -80,17 +80,113 @@
       // Bridge legacy body animation CSS until its targeted cleanup.
       '@media(max-width:991px){' +
       p + '[data-tab-anim],' + p + '[data-tab-text],' + p + '.meeting_tabs_heading,' + p + '.meeting_tabs_paragraph{opacity:1!important;visibility:visible!important;transform:none!important;pointer-events:auto;transition:none!important;}}' +
+      p + '[data-nt-play="off"],' + p + '[data-nt-play="off"] *,' +
+      p + '[data-nt-play="off"]::before,' + p + '[data-nt-play="off"]::after,' +
+      p + '[data-nt-play="off"] *::before,' + p + '[data-nt-play="off"] *::after{animation-name:none!important;}' +
       '@media(prefers-reduced-motion:reduce){' +
       p + '[data-tab-anim],' + p + '[data-tab-text],' + p + '[data-tab-indicator],' + p + '.meeting_tabs_heading,' + p + '.meeting_tabs_paragraph{transition:none!important;}}';
     document.head.appendChild(style);
     disposers.push(function () { style.remove(); });
   }
 
+  // Existing wm3 embeds opt in automatically; other CSS-only embeds can opt in
+  // with data-nt-animation. Image-only panels are never touched.
+  var EMBED_SELECTOR = '.wm3_ui, [data-nt-animation]';
+
+  function createPlayback(root, desktop) {
+    var active = -1, deadline = 0, timer = 0, dead = false;
+    var cleanup = [];
+    var items = Array.from(root.querySelectorAll('[data-nt-pin] [data-tab-anim]')).map(function (panel) {
+      return {
+        panel: panel,
+        embeds: Array.from(panel.querySelectorAll(EMBED_SELECTOR)).map(function (el) {
+          return { el: el, previous: el.getAttribute('data-nt-play') };
+        }),
+        visible: false,
+        playing: false
+      };
+    }).filter(function (item) { return item.embeds.length; });
+    if (!items.length) return { select: function () {}, destroy: function () {} };
+
+    function setPlaying(item, playing) {
+      if (item.playing === playing) return;
+      item.playing = playing;
+      item.embeds.forEach(function (entry) {
+        // Flush the stopped CSS state before restarting, including rapid tab changes.
+        if (playing) void entry.el.offsetWidth;
+        entry.el.setAttribute('data-nt-play', playing ? 'on' : 'off');
+      });
+    }
+    items.forEach(function (item) {
+      item.embeds.forEach(function (entry) { entry.el.setAttribute('data-nt-play', 'off'); });
+    });
+    function sync() {
+      if (dead) return;
+      clearTimeout(timer);
+      var remaining = Math.max(0, deadline - Date.now());
+      items.forEach(function (item) {
+        var selected = !desktop || Number(item.panel.getAttribute('data-tab-anim')) === active;
+        setPlaying(item, selected && item.visible && !document.hidden && remaining === 0);
+      });
+      if (remaining > 0) timer = setTimeout(sync, remaining);
+    }
+    var observer = null;
+    if (window.IntersectionObserver) {
+      observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          var item = items.find(function (candidate) { return candidate.panel === entry.target; });
+          if (item) item.visible = entry.isIntersecting && entry.intersectionRatio >= 0.1;
+        });
+        sync();
+      }, { threshold: [0, 0.1] });
+      items.forEach(function (item) { observer.observe(item.panel); });
+    } else {
+      function measure() {
+        items.forEach(function (item) {
+          var rect = item.panel.getBoundingClientRect();
+          item.visible = rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+        });
+        sync();
+      }
+      listen(window, 'scroll', measure, { passive: true }, cleanup);
+      listen(window, 'resize', measure, false, cleanup);
+      measure();
+    }
+    listen(document, 'visibilitychange', sync, false, cleanup);
+    return {
+      select: function (index, delay) {
+        active = index;
+        deadline = Date.now() + (delay || 0);
+        sync();
+      },
+      destroy: function () {
+        dead = true;
+        clearTimeout(timer);
+        if (observer) observer.disconnect();
+        cleanup.reverse().forEach(function (fn) { fn(); });
+        items.forEach(function (item) {
+          item.embeds.forEach(function (entry) {
+            if (entry.previous === null) entry.el.removeAttribute('data-nt-play');
+            else entry.el.setAttribute('data-nt-play', entry.previous);
+          });
+        });
+      }
+    };
+  }
+
   // Original chapter-photo shader, now applied to the complete static tab images.
   // The real <img> stays underneath, including when WebGL/CORS is unavailable.
   function createMelt(stage, panels, gsap) {
     var images = panels.map(function (panel) { return panel.querySelector('.nt_tab_image'); });
-    if (!stage || images.length < 2 || images.some(function (image) { return !image; })) return null;
+    function source(index) {
+      if (images[index]) return images[index].currentSrc || images[index].src;
+      if (!panels[index].querySelector(EMBED_SELECTOR)) return '';
+      // A live DOM animation cannot be a WebGL texture. Melt its authored
+      // background instead, then reveal/restart the live embed after the melt.
+      var match = /^url\(["']?(.*?)["']?\)$/.exec(getComputedStyle(panels[index]).backgroundImage);
+      return match ? match[1] : '';
+    }
+    if (!stage || panels.filter(function (_, i) { return source(i); }).length < 2) return null;
     var canvas = document.createElement('canvas');
     canvas.className = 'nt-melt-canvas';
     canvas.setAttribute('aria-hidden', 'true');
@@ -184,11 +280,11 @@
       return null;
     }
     function load(index) {
-      var m = meta[index], image = images[index];
-      var source = image.currentSrc || image.src;
-      if (m.source === source || dead || lost) return;
+      var m = meta[index], url = source(index);
+      if (m.source === url || dead || lost) return;
       if (m.loader) m.loader.onload = m.loader.onerror = null;
-      m.source = source; m.ready = false;
+      m.source = url; m.ready = false;
+      if (!url) return;
       var loader = m.loader = new Image();
       loader.crossOrigin = 'anonymous';
       loader.onload = function () {
@@ -201,7 +297,7 @@
         } catch (error) { m.ready = false; }
       };
       loader.onerror = function () { m.ready = false; };
-      loader.src = source;
+      loader.src = url;
     }
     function cover(m) {
       var ca = canvas.width / canvas.height, ia = m.width / m.height;
@@ -230,9 +326,11 @@
         load(a); load(b);
         // Match the authored centered cover crop. Other fitting modes retain the
         // ordinary image fade rather than jumping to a different crop mid-transition.
-        var compatible = [images[a], images[b]].every(function (image) {
-          var css = getComputedStyle(image);
-          return css.objectFit === 'cover' && css.objectPosition === '50% 50%';
+        var compatible = [a, b].every(function (index) {
+          var css = getComputedStyle(images[index] || panels[index]);
+          return images[index]
+            ? css.objectFit === 'cover' && css.objectPosition === '50% 50%'
+            : css.backgroundSize === 'cover' && css.backgroundPosition === '50% 50%';
         });
         if (!compatible || !meta[a].ready || !meta[b].ready) return;
         render(a, b, 0);
@@ -244,12 +342,13 @@
           onUpdate: function () { if (!dead && !lost) render(a, b, proxy.p); },
           onComplete: function () { tween = null; canvas.style.opacity = '0'; canvas.setAttribute('data-state', 'idle'); }
         });
+        return true;
       },
       destroy: destroy
     };
   }
 
-  function build(root, reducedMotion) {
+  function build(root, reducedMotion, playback) {
     var pin = root.querySelector('[data-nt-pin]');
     if (!pin) throw new Error('Missing [data-nt-pin]');
     var tabs = indexed(pin, '.meeting_tabs_item', 'data-nt-tab');
@@ -352,8 +451,9 @@
 
     function select(index) {
       if (index === active) return;
-      if (melt) melt.play(active, index);
+      var melting = melt && melt.play(active, index);
       active = index;
+      if (playback) playback.select(index, melting ? CONFIG.meltDuration * 1000 : 0);
       tabs.forEach(function (tab, i) {
         tab.classList.toggle('is-active', i === index);
         tab.setAttribute('aria-pressed', String(i === index));
@@ -467,12 +567,19 @@
     started = true;
     window.gsap.registerPlugin(window.ScrollTrigger);
     media = window.gsap.matchMedia();
-    media.add({ desktop: '(min-width:' + CONFIG.desktopMin + 'px)', reduce: '(prefers-reduced-motion:reduce)' }, function (context) {
-      if (!context.conditions.desktop) return;
+    media.add({ desktop: '(min-width:' + CONFIG.desktopMin + 'px)', mobile: '(max-width:' + (CONFIG.desktopMin - 1) + 'px)', reduce: '(prefers-reduced-motion:reduce)' }, function (context) {
       var cleanups = [];
       roots.forEach(function (root) {
-        try { cleanups.push(build(root, context.conditions.reduce)); }
-        catch (error) { console.error('[notetaker-tabs]', error.message, root); }
+        var playback = null;
+        try {
+          // Leave reduced-motion embeds to their authored static CSS fallback.
+          if (!context.conditions.reduce) playback = createPlayback(root, context.conditions.desktop);
+          if (playback) cleanups.push(playback.destroy);
+          if (context.conditions.desktop) cleanups.push(build(root, context.conditions.reduce, playback));
+        } catch (error) {
+          if (playback) playback.destroy();
+          console.error('[notetaker-tabs]', error.message, root);
+        }
       });
       return function () { cleanups.reverse().forEach(function (fn) { fn(); }); };
     });
